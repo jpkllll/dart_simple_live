@@ -1,5 +1,37 @@
 name: build-macos-intel-dmg
 
+# Intel-only macOS build for dart_simple_live / Simple Live
+# Based on the upstream workflow in .github/workflows/publish_app_dev.yaml,
+# but stripped down to macOS only and pinned to an Intel runner.
+#
+# Why this is needed:
+# - The upstream workflow uses `macos-latest`, which is now Apple Silicon (arm64).
+# - `flutter build macos` needs macOS + Xcode, so it cannot run on Linux.
+# - This workflow runs on `macos-15-intel` (4-core Intel, 14 GB RAM),
+#   so the .app inside the .dmg is x86_64.
+#
+# Usage:
+# 1. Fork https://github.com/xiaoyaocz/dart_simple_live on GitHub.
+# 2. In your fork, add this file as:
+#    .github/workflows/build-macos-intel.yml
+# 3. Go to Actions > build-macos-intel-dmg > Run workflow.
+# 4. When it finishes, download the artifact named
+#    `simple-live-macos-intel` — it contains the .dmg.
+#    Artifacts are kept for 90 days by default.
+#    The DMG will be unsigned, so on first launch on your Intel Mac:
+#    right-click the app > Open, or run:
+#    xattr -cr "/Applications/Simple Live.app"
+#
+# 2026-11-19 fix (build #1 failed): connectivity_plus 7.3.1 uses
+# NWPath.isUltraConstrained, a macOS 26 API absent from the Xcode 16.4 /
+# macOS 15.5 SDK on macos-15-intel, so the Swift compile failed in step 8.
+# This workflow pins connectivity_plus to 6.1.5 (last 6.x; needs only
+# Flutter >=3.19, Dart >=3.3, macOS >=10.14, no Xcode 26) before pub get.
+# 6.1.5 has the same List<ConnectivityResult> checkConnectivity /
+# onConnectivityChanged API as 7.x; only 7.1's .satellite and 7.3's
+# .hasConnectivity() are missing. If the app used either, the Dart
+# compile would fail instead and the pin would need revisiting.
+
 on:
   workflow_dispatch:
   push:
@@ -25,10 +57,25 @@ jobs:
       - name: Enable macOS desktop
         run: flutter config --enable-macos-desktop
 
+      - name: Pin connectivity_plus to 6.1.5 (Xcode 16.4 compatible)
+        run: |
+          cd simple_live_app
+          python3 - <<'PY'
+          import re
+          p = 'pubspec.yaml'
+          s = open(p).read()
+          s2, n = re.subn(r'connectivity_plus: \^7\.0\.0', 'connectivity_plus: 6.1.5', s)
+          assert n == 1, f'expected 1 replacement, got {n}'
+          open(p, 'w').write(s2)
+          print('pinned connectivity_plus to 6.1.5')
+          PY
+          grep 'connectivity_plus' pubspec.yaml
+
       - name: Restore packages
         run: |
           cd simple_live_app
           flutter pub get
+          grep -A1 'connectivity_plus:' pubspec.lock | head -5
 
       - name: Install appdmg
         run: npm install -g appdmg
