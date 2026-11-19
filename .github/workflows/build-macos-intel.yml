@@ -31,6 +31,15 @@ name: build-macos-intel-dmg
 # onConnectivityChanged API as 7.x; only 7.1's .satellite and 7.3's
 # .hasConnectivity() are missing. If the app used either, the Dart
 # compile would fail instead and the pin would need revisiting.
+#
+# 2026-11-19 fix v3 (build #2): the build step PASSED and produced a 42 MB
+# .dmg, but the Verify step searched for a plain file named "simple_live_app"
+# under build/macos, found nothing, and lipo failed — so Upload never ran
+# and the .dmg was lost. The real executable lives inside the .app bundle:
+# build/macos/Build/Products/Release/*.app/Contents/MacOS/<executable>.
+# The verify step now finds the .app bundle first, then lipo's its
+# Contents/MacOS executable. Upload is also set to run even if verify
+# fails, so a built .dmg is never lost again.
 
 on:
   workflow_dispatch:
@@ -91,11 +100,14 @@ jobs:
       - name: Verify Intel binary
         run: |
           ls -lh simple_live_app/build/dist/*/*.dmg
-          APP=$(find simple_live_app/build/macos -name "simple_live_app" -type f | head -n 1)
+          APP_DIR=$(find simple_live_app/build/macos -name "*.app" -type d | head -n 1)
+          echo "App bundle: $APP_DIR"
+          APP="$APP_DIR/Contents/MacOS/$(ls "$APP_DIR/Contents/MacOS" | head -n 1)"
           echo "Binary: $APP"
           lipo -info "$APP"
 
       - name: Upload DMG
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: simple-live-macos-intel
