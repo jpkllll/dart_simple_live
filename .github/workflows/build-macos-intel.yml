@@ -1,0 +1,55 @@
+name: build-macos-intel-dmg
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/build-macos-intel.yml'
+
+jobs:
+  build-macos-intel:
+    runs-on: macos-15-intel
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.38.x"
+          cache: true
+
+      - name: Enable macOS desktop
+        run: flutter config --enable-macos-desktop
+
+      - name: Restore packages
+        run: |
+          cd simple_live_app
+          flutter pub get
+
+      - name: Install appdmg
+        run: npm install -g appdmg
+
+      - name: Install flutter_distributor
+        run: dart pub global activate flutter_distributor
+
+      - name: Build macOS Intel DMG
+        run: |
+          cd simple_live_app
+          flutter_distributor package --platform macos --targets dmg --skip-clean
+
+      - name: Verify Intel binary
+        run: |
+          ls -lh simple_live_app/build/dist/*/*.dmg
+          APP=$(find simple_live_app/build/macos -name "simple_live_app" -type f | head -n 1)
+          echo "Binary: $APP"
+          lipo -info "$APP"
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: simple-live-macos-intel
+          path: simple_live_app/build/dist/*/*.dmg
