@@ -1,0 +1,69 @@
+name: build-ios-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/build-ios-ipa.yml'
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.38.x"
+          cache: true
+
+      - name: Pin connectivity_plus to 6.1.5 (Xcode 16.4 compatible)
+        run: |
+          cd simple_live_app
+          python3 - <<'PY'
+          import re
+          p = 'pubspec.yaml'
+          s = open(p).read()
+          s2, n = re.subn(r'connectivity_plus: \^7\.0\.0', 'connectivity_plus: 6.1.5', s)
+          assert n == 1, f'expected 1 replacement, got {n}'
+          open(p, 'w').write(s2)
+          print('pinned connectivity_plus to 6.1.5')
+          PY
+          grep 'connectivity_plus' pubspec.yaml
+
+      - name: Restore packages
+        run: |
+          cd simple_live_app
+          flutter pub get
+          grep -A1 'connectivity_plus:' pubspec.lock | head -5
+
+      - name: Build iOS (no codesign)
+        run: |
+          cd simple_live_app
+          flutter build ios --release --no-codesign
+
+      - name: Create unsigned IPA
+        run: |
+          cd simple_live_app/build/ios/iphoneos
+          mkdir -p Payload
+          cp -R Runner.app Payload/Runner.app
+          zip -q -r ios_no_sign.ipa Payload
+          ls -lh ios_no_sign.ipa
+          unzip -l ios_no_sign.ipa | head -20
+
+      - name: Verify IPA
+        run: |
+          file simple_live_app/build/ios/iphoneos/Runner.app/Runner
+          lipo -info simple_live_app/build/ios/iphoneos/Runner.app/Runner || true
+
+      - name: Upload IPA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simple-live-ios-unsigned
+          path: simple_live_app/build/ios/iphoneos/ios_no_sign.ipa
